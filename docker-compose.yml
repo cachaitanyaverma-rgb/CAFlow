@@ -1,59 +1,60 @@
 version: '3.8'
 
 services:
+  # PostgreSQL Database
   postgres:
     image: postgres:15-alpine
+    container_name: caflow-db
     environment:
       POSTGRES_USER: caflow_user
       POSTGRES_PASSWORD: caflow_password
       POSTGRES_DB: caflow_db
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U caflow_user"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
+  # FastAPI Backend
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
+    container_name: caflow-backend
     environment:
       DATABASE_URL: postgresql://caflow_user:caflow_password@postgres:5432/caflow_db
-      REDIS_URL: redis://redis:6379
-      SECRET_KEY: your-secret-key-change-in-production
+      SECRET_KEY: your-super-secret-key-change-this
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      DEBUG: "True"
+    ports:
+      - "8000:8000"
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     volumes:
       - ./backend:/app
     command: python main.py
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  # Next.js Frontend
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
+    container_name: caflow-frontend
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
     depends_on:
       - backend
     volumes:
@@ -65,4 +66,4 @@ volumes:
 
 networks:
   default:
-    name: caflow_network
+    name: caflow-network
